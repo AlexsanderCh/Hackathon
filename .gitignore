@@ -1,0 +1,36 @@
+# Зависимости и сборка
+node_modules/
+frontend/dist/
+backend/.venv/
+
+# Локальные данные и секреты (ключи — вне исходного кода)
+backend/data/
+__pycache__/
+*.pyc
+# API keys and private data
+backend/data/
+**/secrets/
+**/.env
+**/.env.*
+!**/.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Dependencies and caches
+.npm-cache/
+**/.npm-cache/
+**/node_modules/
+**/.venv/
+**/dist/
+**/__pycache__/
+*.pyc
+
+# Temporary files
+logs/
+*.log
+*.bak
+ah_diag_*/
+ah_smoke_*/
+diagnose_pricing_report.txt
