@@ -99,6 +99,8 @@ export interface SendResult {
   note: string;
   usage?: Usage | null;
   artifacts: Artifact[];
+  /** true — ответ сгенерирован в демонстрационном режиме (без обращения к API). */
+  demo?: boolean;
 }
 
 export interface Artifact {

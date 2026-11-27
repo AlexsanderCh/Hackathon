@@ -5,12 +5,14 @@ import json
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from . import artifact_service
+from . import config
 from . import db
 from . import file_processor
+from . import gate
 from . import models
 from . import repo
 from . import schemas
@@ -70,7 +72,7 @@ def list_agents():
     return repo.list_agents()
 
 
-@agents_router.post("", response_model=schemas.Agent, status_code=201)
+@agents_router.post("", response_model=schemas.Agent, status_code=201, dependencies=[Depends(gate.require_admin)])
 def create_agent(payload: schemas.AgentCreate):
     return repo.create_agent(payload.model_dump())
 
@@ -83,7 +85,7 @@ def get_agent(agent_id: str):
     return agent
 
 
-@agents_router.put("/{agent_id}", response_model=schemas.Agent)
+@agents_router.put("/{agent_id}", response_model=schemas.Agent, dependencies=[Depends(gate.require_admin)])
 def update_agent(agent_id: str, payload: schemas.AgentUpdate):
     updated = repo.update_agent(agent_id, payload.model_dump(exclude_none=True))
     if updated is None:
@@ -91,7 +93,7 @@ def update_agent(agent_id: str, payload: schemas.AgentUpdate):
     return updated
 
 
-@agents_router.delete("/{agent_id}", status_code=204)
+@agents_router.delete("/{agent_id}", status_code=204, dependencies=[Depends(gate.require_admin)])
 def delete_agent(agent_id: str):
     if not repo.delete_agent(agent_id):
         raise HTTPException(status_code=404, detail="Агент не найден")
@@ -135,7 +137,11 @@ def list_conversation_attachments(conversation_id: str):
     return repo.list_attachments(conversation_id)
 
 
-@conversations_router.post("/{conversation_id}/messages", response_model=schemas.SendResult)
+@conversations_router.post(
+    "/{conversation_id}/messages",
+    response_model=schemas.SendResult,
+    dependencies=[Depends(gate.limit_paid)],
+)
 def send_message(conversation_id: str, payload: schemas.MessageCreate):
     conv = repo.get_conversation(conversation_id)
     if conv is None:
@@ -185,12 +191,18 @@ def send_message(conversation_id: str, payload: schemas.MessageCreate):
 
     api_key = security.load_key("deepseek")
     if not api_key:
+        if config.demo_mode():
+            return _demo_response(conversation_id, user_message, content)
         return schemas.SendResult(
             message=schemas.Message(**user_message),
             ai_available=False,
             note="API-ключ DeepSeek не настроен. Добавьте ключ в разделе "
             "«Настройки → Провайдеры → DeepSeek».",
         )
+
+    # Платные обращения ограничиваются месячным бюджетом (частота — зависимостью
+    # gate.limit_paid на маршруте).
+    gate.enforce_spend_cap()
 
     # Сборка контекста: системные инструкции агента + история + новое сообщение
     # (+ извлечённое содержимое вложений).
@@ -274,7 +286,7 @@ def get_settings():
     return repo.get_settings()
 
 
-@settings_router.put("", response_model=dict[str, str])
+@settings_router.put("", response_model=dict[str, str], dependencies=[Depends(gate.require_admin)])
 def put_settings(payload: schemas.SettingsPayload):
     return repo.put_settings(payload.values)
 
@@ -331,18 +343,24 @@ def deepseek_status():
     return _deepseek_status()
 
 
-@providers_router.post("/deepseek/key", response_model=schemas.ProviderStatus)
+@providers_router.post("/deepseek/key", response_model=schemas.ProviderStatus, dependencies=[Depends(gate.require_admin)])
 def deepseek_set_key(payload: schemas.ProviderKeyPayload):
     api_key = payload.api_key.strip()
     if not api_key:
         raise HTTPException(status_code=400, detail="Ключ не может быть пустым.")
+    if not security.supports_local_storage():
+        raise HTTPException(
+            status_code=400,
+            detail="На этой системе ключ задаётся переменной окружения "
+            "DEEPSEEK_API_KEY (Railway secret), а не через интерфейс.",
+        )
     security.save_key("deepseek", api_key)
     # Сразу проверяем соединение (GET /models — без платной генерации).
     status = _deepseek_status()
     return schemas.ProviderStatus(**status)
 
 
-@providers_router.post("/deepseek/test", response_model=schemas.ProviderStatus)
+@providers_router.post("/deepseek/test", response_model=schemas.ProviderStatus, dependencies=[Depends(gate.require_admin)])
 def deepseek_test():
     if not security.has_key("deepseek"):
         raise HTTPException(status_code=400, detail="API-ключ не задан.")
@@ -350,7 +368,7 @@ def deepseek_test():
     return schemas.ProviderStatus(**status)
 
 
-@providers_router.delete("/deepseek/key", response_model=schemas.ProviderStatus)
+@providers_router.delete("/deepseek/key", response_model=schemas.ProviderStatus, dependencies=[Depends(gate.require_admin)])
 def deepseek_delete_key():
     security.delete_key("deepseek")
     return schemas.ProviderStatus(provider="deepseek", configured=False)
@@ -383,7 +401,7 @@ def pricing_status():
     }
 
 
-@settings_router.post("/refresh-pricing")
+@settings_router.post("/refresh-pricing", dependencies=[Depends(gate.require_admin)])
 def refresh_pricing():
     """Обновить тарифы DeepSeek с официальной страницы."""
     result = pricing.refresh_pricing()
@@ -398,7 +416,7 @@ def refresh_pricing():
     }
 
 
-@settings_router.post("/refresh-rate")
+@settings_router.post("/refresh-rate", dependencies=[Depends(gate.require_admin)])
 def refresh_rate():
     """Обновить курс USD/RUB с сайта ЦБ РФ."""
     result = pricing.refresh_cbr_rate()
@@ -414,7 +432,7 @@ def refresh_rate():
     }
 
 
-@settings_router.post("/recalculate")
+@settings_router.post("/recalculate", dependencies=[Depends(gate.require_admin)])
 def recalculate():
     """Явный пересчёт истории по текущим тарифам и курсу."""
     count = usage.recalculate_all()
@@ -426,7 +444,7 @@ def get_manual_tariffs():
     return usage.get_manual_tariffs()
 
 
-@settings_router.put("/tariffs")
+@settings_router.put("/tariffs", dependencies=[Depends(gate.require_admin)])
 def put_manual_tariff(payload: schemas.TariffPayload):
     if payload.input < 0 or payload.output < 0 or payload.cache < 0:
         raise HTTPException(status_code=400, detail="Тарифы не могут быть отрицательными.")
@@ -441,7 +459,7 @@ def put_manual_tariff(payload: schemas.TariffPayload):
     return usage.set_manual_tariff(payload.model, tariff)
 
 
-@settings_router.delete("/tariffs/{model}")
+@settings_router.delete("/tariffs/{model}", dependencies=[Depends(gate.require_admin)])
 def delete_manual_tariff(model: str):
     return usage.delete_manual_tariff(model)
 
@@ -451,7 +469,7 @@ def get_manual_rate():
     return usage.get_manual_rate() or {}
 
 
-@settings_router.put("/rate")
+@settings_router.put("/rate", dependencies=[Depends(gate.require_admin)])
 def put_manual_rate(payload: schemas.RatePayload):
     if payload.rate <= 0:
         raise HTTPException(status_code=400, detail="Курс должен быть положительным.")
@@ -522,7 +540,7 @@ def download_attachment(attachment_id: str):
     return FileResponse(str(path), filename=att["original_name"])
 
 
-@attachments_router.delete("/{attachment_id}", status_code=204)
+@attachments_router.delete("/{attachment_id}", status_code=204, dependencies=[Depends(gate.require_admin)])
 def delete_attachment(attachment_id: str):
     att = repo.delete_attachment(attachment_id)
     if att is None:
@@ -555,7 +573,7 @@ def download_artifact(artifact_id: str):
     return FileResponse(str(path), filename=art["name"])
 
 
-@artifacts_router.delete("/{artifact_id}", status_code=204)
+@artifacts_router.delete("/{artifact_id}", status_code=204, dependencies=[Depends(gate.require_admin)])
 def delete_artifact(artifact_id: str):
     art = repo.delete_artifact(artifact_id)
     if art is None:
@@ -715,6 +733,30 @@ def _run_tool_loop(
             })
 
     return answer, artifacts, usage_agg, duration_ms
+
+
+def _demo_response(
+    conversation_id: str, user_message: dict, content: str
+) -> schemas.SendResult:
+    """Демонстрационный ответ без обращения к API (режим AGENTHUB_DEMO_MODE).
+
+    Ответ отчётливо помечен как демонстрация; usage/стоимость не фиксируются,
+    поскольку реального вызова модели не было.
+    """
+    answer = (
+        "[Демонстрационный режим]\n"
+        "Реальная модель не вызывалась — API-ключ не настроен. Ваш запрос сохранён: "
+        f"«{content}».\n\n"
+        "Это пример ответа платформы. Подключите DEEPSEEK_API_KEY, чтобы получать "
+        "настоящие ответы модели DeepSeek."
+    )
+    assistant = repo.add_message(conversation_id, "agent", answer, status="completed")
+    return schemas.SendResult(
+        message=schemas.Message(**assistant),
+        ai_available=True,
+        demo=True,
+        note="Демонстрационный режим: ответ сгенерирован без обращения к API.",
+    )
 
 
 def _error_note(e: DeepSeekError) -> str:

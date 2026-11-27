@@ -116,6 +116,8 @@ class SendResult(BaseModel):
     note: str
     usage: Usage | None = None
     artifacts: list[Artifact] = Field(default_factory=list)
+    # true — ответ сгенерирован в демонстрационном режиме (без обращения к API).
+    demo: bool = False
 
 
 # ---------- Артефакты (сформированные файлы) ----------

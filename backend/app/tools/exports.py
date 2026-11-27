@@ -153,12 +153,22 @@ def _md_table(table: dict) -> list[str]:
 
 
 def _find_cyrillic_font() -> str:
-    """Путь к TTF-шрифту с кириллицей (Windows Arial и др.)."""
+    """Путь к TTF-шрифту с кириллицей (Windows Arial; Linux DejaVu/Liberation).
+
+    На Linux (Railway) системные шрифты лежат в /usr/share/fonts; в образе
+    устанавливается пакет fonts-dejavu-core (DejaVuSans содержит кириллицу).
+    """
     candidates = [
+        # Windows
         "C:/Windows/Fonts/arial.ttf",
         "C:/Windows/Fonts/calibri.ttf",
         "C:/Windows/Fonts/segoeui.ttf",
         "C:/Windows/Fonts/verdana.ttf",
+        # Linux (Debian/Railway) — DejaVu и Liberation содержат кириллицу
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
     ]
     for c in candidates:
         if Path(c).exists():

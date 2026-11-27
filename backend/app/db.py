@@ -10,8 +10,12 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent  # backend/
-DATA_DIR = BASE_DIR / "data"
+from . import config
+
+# Каталог данных переопределяется переменной окружения AGENTHUB_DATA_DIR (или
+# DATA_DIR); на Railway указывает на подключённый том /data. Значения хранятся
+# как атрибуты модуля, чтобы тесты могли подменять их (db.DATA_DIR / db.DB_PATH).
+DATA_DIR = config.data_dir()
 DB_PATH = DATA_DIR / "agenthub.db"
 
 

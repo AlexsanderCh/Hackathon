@@ -1,7 +1,7 @@
 # AI AgentHub — Статус проекта
 
-**Дата обновления:** 24.11.2026
-**Текущий этап:** 3A.3 — создание и сохранение файлов агентами (backend + frontend готовы, ожидает проверки пользователем)
+**Дата обновления:** 27.11.2026
+**Текущий этап:** 3A.3 (файлы агентов) + подготовка к развёртыванию на Railway (раздел 2.15)
 **Режим:** этап 3A/3A.1/3A.2/3A.3, один провайдер DeepSeek; платных генераций не выполнялось (без согласия пользователя).
 
 ---
@@ -300,6 +300,46 @@ XLSX (openpyxl), DOCX (python-docx), PPTX (python-pptx), PDF с текстовы
 **Зависимости:** `fpdf2` (для PDF с кириллицей) добавлен в `requirements.txt`. Остальные
 (`python-multipart`, `openpyxl`, `python-docx`, `python-pptx`, `pypdf`) уже установлены в `.venv`.
 
+### 2.15. Подготовка к развёртыванию на Railway (Linux) — реализовано
+
+**Новые файлы:**
+
+- `Dockerfile` — двухэтапная сборка: `node:20-alpine` (фронтенд `vite build`) →
+  `python:3.13-slim` (устанавливает `fonts-dejavu-core` для кириллицы в PDF, `pip install`,
+  раздаёт API + статику одним Uvicorn на `${PORT}`).
+- `.dockerignore` — исключает `.venv`, `node_modules`, `frontend/dist`, `backend/data`, секреты, логи.
+- `railway.json` — Docker-сборка, healthcheck `/api/health`, `restartPolicyType: ON_FAILURE`.
+- `backend/app/config.py` — центральная конфигурация из окружения (данные, порт, ключ, режимы, лимиты).
+- `backend/app/gate.py` — защита административных функций + лимиты платных запросов.
+- `backend/tests/smoke_deploy.py` — проверка переносимости (конфиг, ключ из окружения, демо-режим, защита, бюджет).
+- `DEPLOY_RAILWAY.md` — пошаговая инструкция развёртывания.
+
+**Переносимость Windows → Linux:**
+
+- `app/security.py` — `ctypes.wintypes` импортируется лениво (на Linux недоступен); ключ берётся
+  из `DEEPSEEK_API_KEY` (Railway secret), а на Windows — прежнее DPAPI-хранилище. `supports_local_storage()`
+  сообщает, можно ли сохранять ключ через интерфейс (на Linux — нет).
+- `app/db.py` — каталог данных из `config.data_dir()` (`AGENTHUB_DATA_DIR`, по умолчанию `/data` на Railway);
+  атрибуты `DATA_DIR`/`DB_PATH` сохранены для совместимости с тестами.
+- `app/tools/exports.py` — `_find_cyrillic_font()` ищет шрифты Linux (`DejaVuSans`, `LiberationSans`,
+  `FreeSans`) в дополнение к Windows-шрифтам.
+- `app/main.py` — `/api/health` возвращает `platform`/`demo`/`public`/`data_dir` (без секретов).
+
+**Защита и лимиты (активны только в публичном режиме, локальная версия не меняется):**
+
+- `AGENTHUB_ADMIN_TOKEN` — включает требование заголовка `X-Admin-Token`/`Authorization: Bearer` для
+  административных функций (ключ, тарифы/курс, обновление/пересчёт, CRUD агентов, удаление файлов).
+- `AGENTHUB_PUBLIC` / `AGENTHUB_RATE_LIMIT_PER_MIN` — лимит платных запросов/мин на IP (по умолчанию 20).
+- `AGENTHUB_MAX_MONTHLY_COST_USD` — месячный бюджет расходов (`repo.sum_cost_since`), блокировка по 429.
+- `AGENTHUB_DEMO_MODE=1` — при отсутствии ключа `send_message` возвращает отчётливо помеченный
+  демо-ответ (`demo=true`) вместо ошибки; поле `demo` добавлено в схему `SendResult`.
+
+**Frontend:**
+
+- `api.ts` — чтение/сохранение административного токена (localStorage) и заголовок `X-Admin-Token`
+  ко всем запросам; `types.ts` — поле `demo` в `SendResult`.
+- `SettingsScreen.tsx` — блок «Административный токен» (ввод/сохранение/сброс).
+
 ## 3. Проверки (фактически выполнено)
 
 | Проверка | Результат |
@@ -412,3 +452,12 @@ cd E:\harness\AgentHub\backend
 7. **Один короткий тестовый запрос** — только по отдельному согласию пользователя (платно); проверить расчёт стоимости (USD + RUB, пик/непик), сохранение снапшота и восстановление переписки.
 8. (Опционально) восполнить список китайских гос. праздников по официальному графику — поле `holidays` в снапшоте тарифов.
 9. После подтверждения — **Этап 3B** (OpenAI/Qwen) только по отдельному согласованию.
+
+**Публикация на GitHub и Railway (раздел 2.15, инструкция — `DEPLOY_RAILWAY.md`):**
+
+1. Проверить локальную версию (`start.bat`) — не должна пострадать от изменений.
+2. `git add -A && git commit && git push` — в репозиторий (секреты исключены `.gitignore`).
+3. В Railway: **New Project → Deploy from GitHub repo**; подключить том `/data` (`railway volume add -m /data`).
+4. Задать переменные: `DEEPSEEK_API_KEY` (или `AGENTHUB_DEMO_MODE=1` для демо), `AGENTHUB_ADMIN_TOKEN`.
+5. Проверить `https://<домен>/api/health` и публичный интерфейс.
+6. При желании — локальная проверка образа: `docker build -t agenthub .` (нужен Docker).

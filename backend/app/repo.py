@@ -553,6 +553,24 @@ def list_all_usage() -> list[dict]:
         conn.close()
 
 
+def sum_cost_since(since_iso: str) -> float:
+    """Сумма рассчитанной стоимости (USD) всех usage-записей с `since_iso`.
+
+    Используется для месячного бюджета расходов на платные запросы.
+    Записи без рассчитанной стоимости (`cost == ''`) не учитываются.
+    """
+    conn = db.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(CAST(cost AS REAL)), 0) AS s FROM usage_records "
+            "WHERE cost != '' AND created_at >= ?",
+            (since_iso,),
+        ).fetchone()
+        return float(row["s"] or 0)
+    finally:
+        conn.close()
+
+
 def update_usage_calc(usage_id: str, calc: dict) -> None:
     """Перезаписать расчёт стоимости записи usage (явный пересчёт)."""
     conn = db.get_conn()

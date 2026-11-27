@@ -20,9 +20,35 @@ import type {
 
 const BASE = '/api';
 
+const ADMIN_TOKEN_KEY = 'agenthub.adminToken';
+
+// Административный токен (для публичного развёртывания на Railway): хранится в
+// localStorage и подставляется в заголовок X-Admin-Token ко всем запросам.
+export function getAdminToken(): string {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAdminToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token);
+    else localStorage.removeItem(ADMIN_TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getAdminToken();
+  return token ? { 'X-Admin-Token': token } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     ...init,
   });
   if (!res.ok) {
@@ -41,7 +67,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 async function requestForm<T>(path: string, formData: FormData): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { method: 'POST', body: formData });
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    body: formData,
+    headers: authHeaders(),
+  });
   if (!res.ok) {
     let detail = '';
     try {

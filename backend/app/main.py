@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, seed
+from . import config, db, seed
 from .api import api_router
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
@@ -41,7 +41,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok"}
+        # Не содержит секретов; флаги нужны интерфейсу/мониторингу Railway.
+        return {
+            "status": "ok",
+            "platform": "windows" if config.is_windows() else "linux",
+            "demo": config.demo_mode(),
+            "public": config.public_mode(),
+            "data_dir": str(config.data_dir()),
+        }
 
     # Раздача собранного фронтенда (если собран).
     if FRONTEND_DIST.is_dir():

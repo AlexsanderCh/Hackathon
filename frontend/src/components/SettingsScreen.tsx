@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, getAdminToken, setAdminToken } from '../api';
 import { formatDateTime } from '../format';
 import type { PricingStatus, ProviderStatus, RubleRate, Tariff } from '../types';
 
@@ -23,6 +23,10 @@ export default function SettingsScreen({ onNavigate, onResetLayout }: Props) {
   const [rate, setRate] = useState<RubleRate | null>(null);
   const [rateDraft, setRateDraft] = useState<RubleRate>({ rate: 0, date: '', source: '' });
   const [pricingStatus, setPricingStatus] = useState<PricingStatus | null>(null);
+
+  // Административный токен (нужен только на публичном развёртывании Railway).
+  const [adminTokenInput, setAdminTokenInput] = useState(getAdminToken());
+  const [adminTokenSaved, setAdminTokenSaved] = useState(Boolean(getAdminToken()));
 
   const refreshStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -122,6 +126,14 @@ export default function SettingsScreen({ onNavigate, onResetLayout }: Props) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveAdminToken = () => {
+    const t = adminTokenInput.trim();
+    setAdminToken(t);
+    setAdminTokenSaved(Boolean(t));
+    setMessage(t ? 'Административный токен сохранён (только в этом браузере).' : 'Административный токен сброшен.');
+    setError(null);
   };
 
   const saveTariff = async (model: string) => {
@@ -226,6 +238,32 @@ export default function SettingsScreen({ onNavigate, onResetLayout }: Props) {
 
         {message && <div className="settings-note ok">{message}</div>}
         {error && <div className="settings-note error">{error}</div>}
+
+        {/* ---- Административный токен (публичное развёртывание) ---- */}
+        <div className="settings-block">
+          <div className="settings-block-title">Административный токен</div>
+          <div className="field">
+            <label className="field-label">Токен (X-Admin-Token)</label>
+            <input
+              className="field-input"
+              type="password"
+              value={adminTokenInput}
+              onChange={(e) => setAdminTokenInput(e.target.value)}
+              placeholder={adminTokenSaved ? 'Токен задан (введите новый для замены)…' : 'задаётся на Railway через AGENTHUB_ADMIN_TOKEN'}
+              autoComplete="off"
+            />
+          </div>
+          <div className="settings-actions-row">
+            <button className="action-btn" onClick={saveAdminToken}>
+              Сохранить токен
+            </button>
+          </div>
+          <div className="dev-note">
+            Нужен только на публичном развёртывании (Railway): защищает управление ключами, тарифами
+            и удаление данных. Токен хранится в браузере и подставляется в заголовок{' '}
+            <code>X-Admin-Token</code> ко всем запросам. В локальной Windows-версии не используется.
+          </div>
+        </div>
 
         {/* ---- Провайдер DeepSeek ---- */}
         <div className="settings-block">
